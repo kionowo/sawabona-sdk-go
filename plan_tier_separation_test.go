@@ -1,7 +1,7 @@
 // `Plan` and `Tier` are two different facts, on every path.
 //
 // Sawabona stores both on the plan row: `slug` identifies the PRODUCT's plan
-// ("kk_harmony"), `tier` is the commercial level ("tier2") that every product
+// ("acme_harmony"), `tier` is the commercial level ("tier2") that every product
 // shares at that rank — widget_harmony, litatoli_harmony and pimatika_harmony
 // are all tier2. A consumer keyed by slug cannot work from the level alone: it
 // sees "tier2" and cannot tell which product's plan the licence holds.
@@ -26,12 +26,12 @@ import (
 
 func TestTierIsParsedFromTheEnvelope(t *testing.T) {
 	var c EntitlementClaims
-	body := `{"license_id":"lid","tenant_id":"tid","product_slug":"kumbukumbu",
-	          "plan":"kk_harmony","tier":"tier2","plan_name":"Kumbukumbu HARMONY"}`
+	body := `{"license_id":"lid","tenant_id":"tid","product_slug":"acme",
+	          "plan":"acme_harmony","tier":"tier2","plan_name":"Acme HARMONY"}`
 	if err := json.Unmarshal([]byte(body), &c); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if c.Plan != "kk_harmony" || c.Tier != "tier2" {
+	if c.Plan != "acme_harmony" || c.Tier != "tier2" {
 		t.Fatalf("got plan=%q tier=%q", c.Plan, c.Tier)
 	}
 }
@@ -40,8 +40,8 @@ func TestEnvelopeSignedBeforeTheFieldExistedStillParses(t *testing.T) {
 	// Old envelopes carry no tier. Empty means UNKNOWN — never a level guessed
 	// from how the slug is spelled.
 	var c EntitlementClaims
-	body := `{"license_id":"lid","tenant_id":"tid","product_slug":"kumbukumbu",
-	          "plan":"tier2","plan_name":"Kumbukumbu HARMONY"}`
+	body := `{"license_id":"lid","tenant_id":"tid","product_slug":"acme",
+	          "plan":"tier2","plan_name":"Acme HARMONY"}`
 	if err := json.Unmarshal([]byte(body), &c); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestEnvelopeSignedBeforeTheFieldExistedStillParses(t *testing.T) {
 }
 
 func TestValidationKeepsTheTwoDimensionsApart(t *testing.T) {
-	v := &Validation{Plan: "kk_harmony", Tier: "tier2"}
+	v := &Validation{Plan: "acme_harmony", Tier: "tier2"}
 	if v.Plan == v.Tier {
 		t.Fatal("collapsing the two loses the product dimension")
 	}
@@ -64,14 +64,14 @@ func TestCacheWrittenBeforeThisChangeStillLoads(t *testing.T) {
 	// An offline client must not fail on a pre-existing cache file.
 	var e cacheEntry
 	legacy := `{"token":"t","features":["tier2"],"expires_at":"2030-01-01T00:00:00Z",
-	            "plan":"kk_harmony","plan_name":"Kumbukumbu HARMONY"}`
+	            "plan":"acme_harmony","plan_name":"Acme HARMONY"}`
 	if err := json.Unmarshal([]byte(legacy), &e); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	if e.Tier != nil {
 		t.Fatal("absent must read as unknown, not as a guessed level")
 	}
-	if e.Plan == nil || *e.Plan != "kk_harmony" {
+	if e.Plan == nil || *e.Plan != "acme_harmony" {
 		t.Fatal("plan lost")
 	}
 }
