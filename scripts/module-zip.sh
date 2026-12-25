@@ -102,10 +102,14 @@ EOF
   cd "$work/helper"
   go mod init modzip >/dev/null 2>&1
   go get golang.org/x/mod@v0.43.0 >/dev/null 2>&1
-  go build -o "$work/modzip" .
+  go build -o "$work/modzip$(go env GOEXE)" .
 )
 zipfile="$work/$version.zip"
-"$work/modzip" "$work/src" "$module" "$version" "$zipfile"
+# Native paths for the helper on Windows (Git Bash's /tmp is not a Windows path).
+native() {
+  if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
+}
+"$work/modzip$(go env GOEXE)" "$(native "$work/src")" "$module" "$version" "$(native "$zipfile")"
 
 if [[ -n "$proxy" ]]; then
   d="$proxy/$module/@v"

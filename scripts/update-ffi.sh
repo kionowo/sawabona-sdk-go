@@ -52,13 +52,15 @@ tag="sawabona-proof-ffi-v$version"
 url="https://github.com/$repo/releases/download/$tag"
 
 # Rust target triple -> Go platform directory. A target added to the release
-# (x86_64-pc-windows-gnu, say) is one more line here and one more
-# link_<GOOS>_<GOARCH>.go.
+# is one more line here and one more link_<GOOS>_<GOARCH>.go. Windows is the
+# MinGW archive (x86_64-pc-windows-gnu, from 0.1.1): cgo on Windows links with
+# MinGW gcc, which cannot link the MSVC static library.
 targets=(
   "x86_64-unknown-linux-gnu linux_amd64"
   "aarch64-unknown-linux-gnu linux_arm64"
   "x86_64-apple-darwin darwin_amd64"
   "aarch64-apple-darwin darwin_arm64"
+  "x86_64-pc-windows-gnu windows_amd64"
 )
 
 sha256() {

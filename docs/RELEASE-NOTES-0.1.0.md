@@ -51,7 +51,8 @@ offline-token Known-Answer Test, like every Sawabona SDK.
 ## Platforms
 
 Go 1.21 or later, with cgo (`CGO_ENABLED=1`) and a C compiler (gcc or clang)
-on the machine that builds. No Rust toolchain and no engine checkout.
+on the machine that builds (MinGW-w64 gcc on Windows). No Rust toolchain and
+no engine checkout.
 
 | Platform | `GOOS/GOARCH` | Runs on |
 |---|---|---|
@@ -59,21 +60,22 @@ on the machine that builds. No Rust toolchain and no engine checkout.
 | Linux arm64 | `linux/arm64` | glibc 2.28 or later; not musl |
 | macOS Intel | `darwin/amd64` | what your Go version supports |
 | macOS Apple silicon | `darwin/arm64` | what your Go version supports |
+| Windows x86_64 | `windows/amd64` | Windows 10 or later (MinGW-w64 gcc to build) |
 
-The kernel is `sawabona-proof-ffi` 0.1.0, committed in the module as one static
+The kernel is `sawabona-proof-ffi` 0.1.1, committed in the module as one static
 library per platform (`internal/ffi/lib/`), byte for byte the engine's release
 archives (`internal/ffi/lib/release-SHA256SUMS`, checked in CI). It is linked
 into your program statically: there is no shared library to ship and nothing
 to set on the loader path. On Linux the program loads only `libc`, `libm` and
 `libgcc_s`.
 
-**Windows is not supported in this release**: cgo there links with MinGW, and
-the kernel's Windows library is built for MSVC. The licence client stops at
-compile time on Windows, with the reason in the error. The `billing` package
-works on Windows.
+On Windows the kernel is the release's MinGW build (`x86_64-pc-windows-gnu`),
+the toolchain cgo uses there; the program imports only Windows system DLLs.
+Other platforms stop at compile time, with the reason in the error; the
+`billing` package builds everywhere.
 
-The module is about 18 MB to download, because it carries the kernel for the
-four platforms; Go fetches it once into the module cache.
+The module is about 20 MB to download, because it carries the kernel for the
+five platforms; Go fetches it once into the module cache.
 
 ## Licence
 

@@ -4,7 +4,8 @@
 // through its C ABI. It is the only cgo in the SDK.
 //
 // The kernel is linked statically: the module carries the prebuilt archive
-// for each supported platform under lib/<GOOS>_<GOARCH>/, taken byte for byte
+// for each supported platform under lib/<GOOS>_<GOARCH>/ (Linux and macOS on
+// amd64 and arm64, Windows on amd64 with MinGW), taken byte for byte
 // from the engine's sawabona-proof-ffi release (see lib/SHA256SUMS and
 // scripts/update-ffi.sh), and the link_<GOOS>_<GOARCH>.go files name it. A
 // program built with this SDK therefore needs no shared library at run time.

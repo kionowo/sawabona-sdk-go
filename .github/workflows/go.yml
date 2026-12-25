@@ -114,39 +114,79 @@ jobs:
             echo "::error::tests were skipped"; exit 1
           fi
 
-  # Windows is not supported in this release (no MinGW build of the kernel,
-  # see docs/RELEASE-NOTES-0.1.0.md). What must hold there: the billing client
-  # and the pure-Go packages build and pass, and the licence client refuses to
-  # build with the reason, not with an unresolved-symbol link error.
+  # Windows amd64, with the MinGW kernel (x86_64-pc-windows-gnu) and the
+  # runner's MinGW-w64 gcc, the toolchain cgo uses there: the full suite, then
+  # the consumer, as on the other platforms. Git Bash runs every step.
   windows:
-    name: windows (billing only; licence client refused)
+    name: windows (windows-2025, MinGW gcc)
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
     env:
       CGO_ENABLED: '1'
     steps:
+      # The committed bytes: the header and the scripts must not gain CRLF.
+      - name: Check out with the committed line endings
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          path: sawabona-sdk-go
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kionowo/sawabona
+          ref: main
+          path: sawabona
+          persist-credentials: false
+          sparse-checkout: |
+            docs/security
+            tests/conformance/sawabona-sdk
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
           cache: false
 
-      - name: Pure-Go packages
-        run: go test -count=1 ./billing/... ./internal/envelope/... ./internal/environment/...
-
-      - name: The licence client says why it does not build
+      - name: The C toolchain cgo will use
         run: |
-          if go build . 2> "$RUNNER_TEMP/build.log"; then
-            echo "::error::the licence client built on Windows with no kernel for it"; exit 1
+          command -v gcc objdump
+          gcc --version | head -n 1
+          go env CC CGO_ENABLED
+
+      - name: go vet
+        working-directory: sawabona-sdk-go
+        run: go vet ./...
+
+      # One skip is expected and named: directory permission bits do not exist
+      # on Windows (the test says why, and covers the behaviour another way).
+      # Any other skip fails the job.
+      - name: go test
+        working-directory: sawabona-sdk-go
+        run: |
+          set -o pipefail
+          go test -count=1 -v ./... | tee "$RUNNER_TEMP/test.log"
+          skips=$(grep -E -- '--- SKIP' "$RUNNER_TEMP/test.log" \
+            | grep -v 'TestTrackUsageReportsWhenNothingCouldBeRecorded/parent_directory_closed' || true)
+          if [ -n "$skips" ]; then
+            echo "$skips"; echo "::error::tests were skipped"; exit 1
           fi
-          cat "$RUNNER_TEMP/build.log"
-          grep -q 'sawabona_has_no_prebuilt_proof_kernel_for_this_GOOS_GOARCH' "$RUNNER_TEMP/build.log"
+
+      - name: Consumer, through a replace directive
+        working-directory: sawabona-sdk-go
+        run: testdata/consumer/run.sh replace
+
+      - name: The module zip (proxy limits, size)
+        working-directory: sawabona-sdk-go
+        # A POSIX path: Git Bash's tools read D:\a\... badly.
+        run: scripts/module-zip.sh v0.1.0 --proxy "$(cygpath -u "$RUNNER_TEMP")/goproxy"
+
+      - name: Consumer, from the module zip through a file:// proxy
+        working-directory: sawabona-sdk-go
+        run: testdata/consumer/run.sh proxy "$(cygpath -u "$RUNNER_TEMP")/goproxy" v0.1.0
 
   # A fresh module that depends on the SDK, built with CGO_ENABLED=1 and run:
   # first through a replace directive to this checkout, then from the module

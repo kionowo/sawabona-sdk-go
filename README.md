@@ -14,7 +14,9 @@ go get github.com/kionowo/sawabona-sdk-go@v0.1.0
 ```
 
 The licence client is built with **cgo**: it needs `CGO_ENABLED=1` and a C
-compiler (gcc or clang) on the machine that builds your program. Go turns cgo
+compiler on the machine that builds your program: gcc or clang on Linux and
+macOS, **MinGW-w64 gcc on Windows** (the toolchain cgo uses there; MSVC's
+`cl` is not supported by cgo). Go turns cgo
 off by itself when it finds no C compiler and when cross-compiling; the build
 then stops with `undefined:
 sawabona_licence_client_requires_cgo__build_with_CGO_ENABLED_1_and_a_C_compiler`.
@@ -24,9 +26,9 @@ does.
 Nothing else is needed: no Rust toolchain, no engine checkout, no shared
 library. The proof kernel is in the module, as a static library per platform
 (`internal/ffi/lib/<GOOS>_<GOARCH>/`), byte for byte the engine's
-[`sawabona-proof-ffi` 0.1.0 release](https://github.com/kionowo/sawabona/releases/tag/sawabona-proof-ffi-v0.1.0),
+[`sawabona-proof-ffi` 0.1.1 release](https://github.com/kionowo/sawabona/releases/tag/sawabona-proof-ffi-v0.1.1),
 and it is linked into your binary. There is no `.so` to ship beside it and no
-`LD_LIBRARY_PATH` to set.
+`LD_LIBRARY_PATH` to set, and no DLL on Windows.
 
 | Platform | `GOOS/GOARCH` | Runs on |
 |---|---|---|
@@ -34,17 +36,21 @@ and it is linked into your binary. There is no `.so` to ship beside it and no
 | Linux arm64 | `linux/arm64` | glibc 2.28 or later; not musl |
 | macOS Intel | `darwin/amd64` | what your Go version supports (the kernel itself needs 10.12) |
 | macOS Apple silicon | `darwin/arm64` | what your Go version supports (the kernel itself needs 11.0) |
+| Windows x86_64 | `windows/amd64` | Windows 10 or later; built with MinGW-w64 gcc |
 
 On Linux the binary loads only `libc`, `libm` and `libgcc_s`, part of every
 glibc system.
 
-**Windows is not supported in this release.** cgo on Windows links with MinGW,
-which cannot link the kernel's MSVC library; the build stops with
-`undefined: sawabona_has_no_prebuilt_proof_kernel_for_this_GOOS_GOARCH...`
-rather than at link time. The `billing` package needs neither cgo nor the
-kernel and works everywhere, Windows included.
+On Windows the kernel is the release's MinGW build (`x86_64-pc-windows-gnu`),
+and the binary imports only Windows system DLLs.
 
-The module download is about 18 MB, because it carries the kernel for all four
+Any other platform (Windows arm64, 32-bit, the BSDs, musl) stops at compile
+time with `undefined:
+sawabona_has_no_prebuilt_proof_kernel_for_this_GOOS_GOARCH...` rather than at
+link time. The `billing` package needs neither cgo nor the kernel and builds
+everywhere.
+
+The module download is about 20 MB, because it carries the kernel for all five
 platforms. Go fetches it once into the module cache.
 
 ## Build & test

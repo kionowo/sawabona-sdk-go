@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -43,19 +44,45 @@ func TestAnEventIsRecordedBeforeAnyTokenExists(t *testing.T) {
 }
 
 func TestTrackUsageReportsWhenNothingCouldBeRecorded(t *testing.T) {
-	// A cache directory that cannot be created: the parent is closed, and the
-	// SDK cannot reopen it (it owns neither).
-	parent := filepath.Join(t.TempDir(), "closed")
-	if err := os.Mkdir(parent, 0o500); err != nil {
-		t.Fatalf("mkdir: %v", err)
+	// A cache directory that cannot be created: nothing can be written down,
+	// and the caller must hear it rather than be told the event was kept.
+	trackFails := func(t *testing.T, cacheDir string) {
+		t.Helper()
+		c := spoolClient(t, cacheDir)
+		u, err := c.TrackUsage("api_call", 1, nil)
+		if err == nil {
+			t.Fatalf("nothing was written, yet the caller was told %+v", u)
+		}
 	}
-	defer os.Chmod(parent, 0o700)
 
-	c := spoolClient(t, filepath.Join(parent, "cache"))
-	u, err := c.TrackUsage("api_call", 1, nil)
-	if err == nil {
-		t.Fatalf("nothing was written, yet the caller was told %+v", u)
-	}
+	// A file where the cache's parent directory should be: no directory can
+	// be made under it, on every OS and whoever runs the test.
+	t.Run("parent is a file", func(t *testing.T) {
+		parent := filepath.Join(t.TempDir(), "not-a-directory")
+		if err := os.WriteFile(parent, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		trackFails(t, filepath.Join(parent, "cache"))
+	})
+
+	// The parent is closed (r-x), and the SDK cannot reopen it (it owns
+	// neither).
+	t.Run("parent directory closed", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows has no directory permission bits: os.Chmod only sets FILE_ATTRIBUTE_READONLY, " +
+				"which does not stop entries being created in a directory (denying that takes an ACL); " +
+				"the \"parent is a file\" case covers the behaviour there")
+		}
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores directory permission bits")
+		}
+		parent := filepath.Join(t.TempDir(), "closed")
+		if err := os.Mkdir(parent, 0o500); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		defer os.Chmod(parent, 0o700)
+		trackFails(t, filepath.Join(parent, "cache"))
+	})
 }
 
 func TestAStaleEntryDoesNotStopAnEventBeingRecorded(t *testing.T) {

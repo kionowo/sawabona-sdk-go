@@ -11,7 +11,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 )
 
@@ -39,7 +38,7 @@ func TestACacheThatCannotBeRemovedStillLosesTheLicence(t *testing.T) {
 
 	// InvalidateCache: returns the removal failure, licence gone anyway.
 	err := c.InvalidateCache()
-	if !errors.Is(err, syscall.ENOTEMPTY) && !errors.Is(err, syscall.EEXIST) {
+	if !isDirNotEmpty(err) {
 		t.Fatalf("InvalidateCache must report the file it could not remove, got %v", err)
 	}
 	if c.HasFeature("pro") {
