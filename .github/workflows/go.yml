@@ -1,0 +1,222 @@
+name: Go
+
+# Tests the SDK with the proof kernel it commits (internal/ffi/lib), on every
+# platform that kernel is built for, and uses it from a fresh module as a user
+# would.
+#
+# There is no release job: a Go module is published by pushing its tag
+# (v0.1.0) to this public repository. The first `go get` of that version, by
+# anyone, has proxy.golang.org fetch the tag, build the module zip and serve it
+# from then on; sum.golang.org records its hash, and pkg.go.dev lists it from
+# the proxy's index. Nothing is uploaded from here. A manual run with
+# `proxy_version` set asks the proxy for that version and installs it from
+# there, checked against the checksum database.
+#
+# The kernel is NOT rebuilt here. The `ffi` job checks the committed archives
+# and header are, byte for byte, the sawabona-proof-ffi release recorded in
+# internal/ffi/lib/VERSION; changing them is a reviewed commit made with
+# scripts/update-ffi.sh. The engine repository is read for test inputs only,
+# sparse: its conformance vectors and its Known-Answer Tests.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      proxy_version:
+        description: 'A pushed tag (v0.1.0): have proxy.golang.org fetch it, then install it from there'
+        type: string
+        default: ''
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # The committed kernel is the release's: archives checked against the
+  # release's SHA256SUMS, then compared with internal/ffi file by file, and
+  # each link_<GOOS>_<GOARCH>.go names exactly the release's link arguments.
+  ffi:
+    name: kernel matches the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: scripts/update-ffi.sh --check
+        run: scripts/update-ffi.sh --check
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh testdata/consumer/run.sh
+
+  test:
+    name: test (${{ matrix.os }}, Go ${{ matrix.go }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel]
+        go: [stable]
+        include:
+          # The floor go.mod declares.
+          - os: ubuntu-latest
+            go: '1.21'
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      # The layout the tests expect: ../sawabona beside this repository.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: sawabona-sdk-go
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kionowo/sawabona
+          ref: main
+          path: sawabona
+          persist-credentials: false
+          sparse-checkout: |
+            docs/security
+            tests/conformance/sawabona-sdk
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+          # The module has no dependencies, so there is no go.sum to key on.
+          cache: false
+
+      - name: gofmt
+        if: matrix.go == 'stable'
+        working-directory: sawabona-sdk-go
+        run: |
+          unformatted=$(gofmt -l .)
+          [ -z "$unformatted" ] || { echo "::error::not gofmt-formatted:"; echo "$unformatted"; exit 1; }
+
+      - name: go vet
+        working-directory: sawabona-sdk-go
+        run: go vet ./...
+
+      # Every test runs: one that skips (the shared vectors not found, say)
+      # fails the job instead of passing silently.
+      - name: go test
+        working-directory: sawabona-sdk-go
+        run: |
+          set -o pipefail
+          go test -count=1 -v ./... | tee "$RUNNER_TEMP/test.log"
+          if grep -E -- '--- SKIP' "$RUNNER_TEMP/test.log"; then
+            echo "::error::tests were skipped"; exit 1
+          fi
+
+  # Windows is not supported in this release (no MinGW build of the kernel,
+  # see docs/RELEASE-NOTES-0.1.0.md). What must hold there: the billing client
+  # and the pure-Go packages build and pass, and the licence client refuses to
+  # build with the reason, not with an unresolved-symbol link error.
+  windows:
+    name: windows (billing only; licence client refused)
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Pure-Go packages
+        run: go test -count=1 ./billing/... ./internal/envelope/... ./internal/environment/...
+
+      - name: The licence client says why it does not build
+        run: |
+          if go build . 2> "$RUNNER_TEMP/build.log"; then
+            echo "::error::the licence client built on Windows with no kernel for it"; exit 1
+          fi
+          cat "$RUNNER_TEMP/build.log"
+          grep -q 'sawabona_has_no_prebuilt_proof_kernel_for_this_GOOS_GOARCH' "$RUNNER_TEMP/build.log"
+
+  # A fresh module that depends on the SDK, built with CGO_ENABLED=1 and run:
+  # first through a replace directive to this checkout, then from the module
+  # zip a tag would publish, served by a file:// GOPROXY into a private module
+  # cache (read-only, the way proxy.golang.org's copy lands). Each time the
+  # binary must not load the kernel as a shared library, and the kernel's
+  # known-answer test runs from the copy the module resolved.
+  consumer:
+    name: consumer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Through a replace directive
+        run: testdata/consumer/run.sh replace
+
+      - name: The module zip (proxy limits, size)
+        run: scripts/module-zip.sh v0.1.0 --proxy "$RUNNER_TEMP/goproxy"
+
+      - name: From the module zip, through a file:// proxy
+        run: testdata/consumer/run.sh proxy "$RUNNER_TEMP/goproxy" v0.1.0
+
+  # Manual, after a tag is pushed: ask proxy.golang.org for the version (its
+  # first request makes the proxy fetch the tag), then install it from there
+  # in a fresh module, checked against sum.golang.org, and build and run it.
+  proxy:
+    name: proxy.golang.org serves ${{ inputs.proxy_version }}
+    if: github.event_name == 'workflow_dispatch' && inputs.proxy_version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ inputs.proxy_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Ask the proxy
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+            || { echo "::error::not a module version: $VERSION"; exit 1; }
+          git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null \
+            || { echo "::error::tag $VERSION is not pushed"; exit 1; }
+          module=$(go list -m)
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "https://proxy.golang.org/$module/@v/$VERSION.info"; then
+              echo; break
+            fi
+            [ "$i" -lt 6 ] || { echo "::error::proxy.golang.org does not serve $module@$VERSION"; exit 1; }
+            sleep 20
+          done
+          curl -fsS "https://sum.golang.org/lookup/$module@$VERSION"
+
+      - name: Install it from the proxy and run it
+        run: testdata/consumer/run.sh public "$VERSION"

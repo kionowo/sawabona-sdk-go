@@ -1,0 +1,12 @@
+//go:build cgo && !sawabona_ffi_local
+
+package ffi
+
+// macOS arm64: the static kernel, then the system libraries it needs, verbatim
+// from the release's lib/native-static-libs.txt (scripts/update-ffi.sh --check
+// compares the two).
+
+/*
+#cgo LDFLAGS: ${SRCDIR}/lib/darwin_arm64/libsawabona_proof_ffi.a -lc -lm -liconv -lSystem -lc -lm
+*/
+import "C"

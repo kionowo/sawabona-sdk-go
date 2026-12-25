@@ -1,0 +1,6 @@
+# The prebuilt kernel and its header are the release's bytes
+# (scripts/update-ffi.sh --check compares them): never converted, and the
+# archives never diffed as text.
+internal/ffi/lib/** -text
+internal/ffi/lib/**/*.a -diff
+internal/ffi/include/sawabona_proof.h -text

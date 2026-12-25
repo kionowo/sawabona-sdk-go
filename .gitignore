@@ -1,6 +1,3 @@
-lib/*.so
-
-# Copied from the engine by `make ffi` — the canonical header lives in
-# sawabona/sawabona-proof-ffi/include/. A committed copy goes stale silently
-# when the ABI changes.
-include/sawabona_proof.h
+# The developer path's kernel, built from an engine checkout (`make ffi-local`).
+# The default build links the release archives committed in internal/ffi/lib/.
+internal/ffi/local/

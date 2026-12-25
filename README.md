@@ -7,50 +7,70 @@ its C ABI (`libsawabona_proof_ffi`) via cgo — **the same code** every other
 Sawabona SDK runs — so proofs are byte-identical by construction. Everything else (HTTP, JSON, SHA-256, HMAC, JWT) uses the Go
 standard library.
 
-## Requirements
+## Install
 
-- Go 1.21+ with cgo enabled (`CGO_ENABLED=1`) and a C compiler.
-- `libsawabona_proof_ffi` built from the `sawabona` repository and available on
-  the linker path. `make ffi` builds it and stages the shared object into `lib/`.
+```sh
+go get github.com/kionowo/sawabona-sdk-go@v0.1.0
+```
 
-## Getting the source
+The licence client is built with **cgo**: it needs `CGO_ENABLED=1` and a C
+compiler (gcc or clang) on the machine that builds your program. Go turns cgo
+off by itself when it finds no C compiler and when cross-compiling; the build
+then stops with `undefined:
+sawabona_licence_client_requires_cgo__build_with_CGO_ENABLED_1_and_a_C_compiler`.
+Cross-compiling needs a C toolchain for the target (`CC=...`), as any cgo build
+does.
 
-It is not on any package registry. The SDK binds the proof kernel, which is
-built from the engine's repository, so the two are checked out side by side — the Makefile looks
-for the engine at `../sawabona`:
+Nothing else is needed: no Rust toolchain, no engine checkout, no shared
+library. The proof kernel is in the module, as a static library per platform
+(`internal/ffi/lib/<GOOS>_<GOARCH>/`), byte for byte the engine's
+[`sawabona-proof-ffi` 0.1.0 release](https://github.com/kionowo/sawabona/releases/tag/sawabona-proof-ffi-v0.1.0),
+and it is linked into your binary. There is no `.so` to ship beside it and no
+`LD_LIBRARY_PATH` to set.
+
+| Platform | `GOOS/GOARCH` | Runs on |
+|---|---|---|
+| Linux x86_64 | `linux/amd64` | glibc 2.28 or later (Debian 10+, Ubuntu 18.10+, RHEL 8+); not musl (Alpine) |
+| Linux arm64 | `linux/arm64` | glibc 2.28 or later; not musl |
+| macOS Intel | `darwin/amd64` | what your Go version supports (the kernel itself needs 10.12) |
+| macOS Apple silicon | `darwin/arm64` | what your Go version supports (the kernel itself needs 11.0) |
+
+On Linux the binary loads only `libc`, `libm` and `libgcc_s`, part of every
+glibc system.
+
+**Windows is not supported in this release.** cgo on Windows links with MinGW,
+which cannot link the kernel's MSVC library; the build stops with
+`undefined: sawabona_has_no_prebuilt_proof_kernel_for_this_GOOS_GOARCH...`
+rather than at link time. The `billing` package needs neither cgo nor the
+kernel and works everywhere, Windows included.
+
+The module download is about 18 MB, because it carries the kernel for all four
+platforms. Go fetches it once into the module cache.
+
+## Build & test
+
+The tests read the engine's shared conformance vectors and Known-Answer Tests
+from a `sawabona` checkout beside this one, and fail when it is absent:
 
 ```sh
 git clone https://github.com/kionowo/sawabona.git
 git clone https://github.com/kionowo/sawabona-sdk-go.git
 cd sawabona-sdk-go
+make test        # CGO_ENABLED=1 go test ./...
 ```
 
-Cloned alone, `make` stops at `cd: can't cd to ../sawabona`. With the engine elsewhere, pass `SAWABONA_FFI_DIR=/path/to/sawabona` to `make`.
+`make check-ffi` checks that the committed kernel is the release recorded in
+`internal/ffi/lib/VERSION` (it downloads the release and compares, file by
+file); CI runs it on every push. `make update-ffi VERSION=<version>` installs
+another `sawabona-proof-ffi` release (`scripts/update-ffi.sh`): commit what it
+changes. `make module-zip` builds the module zip a tag would publish and
+prints its size.
 
-## Build & test
-
-```sh
-make test     # build the kernel C ABI, stage it, then `go test ./...`
-```
-
-Override `SAWABONA_FFI_DIR` / `FFI_TARGET` if your checkout differs.
-
-The cgo `LDFLAGS` set an rpath to this checkout's `lib/`, an absolute path on
-the machine that built the binary. On any other machine, ship
-`libsawabona_proof_ffi.so` with your binary and put it on the loader path (for
-example `LD_LIBRARY_PATH`).
-
-## Using it from your module
-
-The module is not served by the Go module proxy in a usable form: cgo links
-the kernel from this checkout's `lib/`, which `make ffi` fills. Require it and
-point it at the checkout, in your `go.mod`:
-
-```
-require github.com/kionowo/sawabona-sdk-go v0.0.0
-
-replace github.com/kionowo/sawabona-sdk-go => ../sawabona-sdk-go
-```
+To work on the kernel and the SDK together, `make test-local` builds
+`sawabona-proof-ffi` from the engine checkout (`SAWABONA_FFI_DIR`, default
+`../sawabona`) and runs the tests against it, with `-tags sawabona_ffi_local`.
+That build links the engine's shared library through an rpath on your machine:
+it is for development only.
 
 ## Usage
 
@@ -328,6 +348,13 @@ loopback address for a local engine — and even that is refused in production:
 when `Config.Production` is set, or `SAWABONA_ENVIRONMENT` is
 `production`, `prod` or `staging` (`ENVIRONMENT` and `NODE_ENV` are not read).
 Redirects are not followed.
+
+## Related SDKs
+
+Nine languages share the same kernel and surface; the list is in the engine's
+[SDK index](https://docs.sawabona.dev/SDKS/). The Python, Rust and TypeScript
+SDKs are on PyPI, crates.io and npm; this one is a Go module, fetched by
+`go get` from the Go module proxy.
 
 ## License
 
